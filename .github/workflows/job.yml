@@ -1,0 +1,40 @@
+name: job
+on:
+  workflow_dispatch:
+    inputs:
+      machines:
+        required: true
+      part:
+        required: true
+permissions:
+  contents: read
+jobs:
+  job:
+    strategy:
+      fail-fast: false
+      matrix:
+        machine: ${{ fromJSON(inputs.machines) }}
+    runs-on: ${{ matrix.machine }}
+    timeout-minutes: 120
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - name: run
+        env:
+          KEY: ${{ secrets.KEY }}
+        run: |
+          mkdir ../w
+          openssl enc -d -aes-256-cbc -pbkdf2 -md sha256 -pass env:KEY -in data.bin | tar xz -C ../w
+          cd ../w
+          mkdir out
+          most() { if command -v timeout > /dev/null; then timeout 6600 "$@"; else perl -e 'alarm 6600; exec @ARGV' "$@"; fi; }
+          (KEY= most bash go.sh "${{ inputs.part }}" "${{ matrix.machine }}") > out/log.txt 2>&1 && echo done || echo "ended with $?"
+          tar cz out | openssl enc -aes-256-cbc -pbkdf2 -md sha256 -pass env:KEY -out "$GITHUB_WORKSPACE/out.bin"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ${{ matrix.machine }}
+          path: out.bin
+          retention-days: 1
